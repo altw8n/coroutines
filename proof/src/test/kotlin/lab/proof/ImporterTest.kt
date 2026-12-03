@@ -1,5 +1,7 @@
 package lab.proof
 
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import lab.fixed.FileImporter
 import lab.fixed.ImportStatus
@@ -32,5 +34,43 @@ class ImporterTest {
         assertEquals(0, run.progress.value.filesProcessed)
         assertEquals(0L, run.progress.value.totalLines)
         assertEquals(listOf(1, 2, 3), client.requestedPages)
+    }
+
+    @Test
+    fun recordsFailedPageAndKeepsProgressWhenPageTwoFails() = runBlocking {
+        val client = PageClient()
+        client.beforeSecondPageReply = { throw IOException("Page 2 is unavailable") }
+        val run = FileImporter().start(client, extension = "kt", limit = 3, scope = this)
+
+        run.job.join()
+
+        assertEquals(ImportStatus.FAILED, run.progress.value.status)
+        assertEquals(2, run.progress.value.failedPage)
+        assertEquals(1, run.progress.value.filesProcessed)
+        assertEquals(12L, run.progress.value.totalLines)
+        assertEquals(listOf(1, 2), client.requestedPages)
+    }
+
+    @Test
+    fun cancellationWhilePageTwoIsWaitingPreservesProgressAndCancelsJob() = runBlocking {
+        val client = PageClient()
+        val secondPageRequested = CompletableDeferred<Unit>()
+        val allowSecondPageReply = CompletableDeferred<Unit>()
+        client.beforeSecondPageReply = {
+            secondPageRequested.complete(Unit)
+            allowSecondPageReply.await()
+        }
+        val run = FileImporter().start(client, extension = "kt", limit = 3, scope = this)
+
+        secondPageRequested.await()
+        run.cancel()
+        run.job.join()
+
+        assertEquals(ImportStatus.CANCELLED, run.progress.value.status)
+        assertEquals(1, run.progress.value.filesProcessed)
+        assertEquals(12L, run.progress.value.totalLines)
+        assertEquals(listOf(1, 2), client.requestedPages)
+        assertEquals(true, run.job.isCancelled)
+        assertEquals(false, allowSecondPageReply.isCompleted)
     }
 }

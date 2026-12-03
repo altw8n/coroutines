@@ -12,9 +12,13 @@ data class ImportPage(
 
 open class PageClient {
     val requestedPages: MutableList<Int> = mutableListOf()
+    var beforeSecondPageReply: (suspend () -> Unit)? = null
 
     open suspend fun loadPage(number: Int): ImportPage {
         requestedPages += number
+        if (number == 2) {
+            beforeSecondPageReply?.invoke()
+        }
         return pages[number]
             ?: throw IllegalArgumentException("Unknown page number: $number")
     }

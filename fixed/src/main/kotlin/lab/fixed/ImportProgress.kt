@@ -76,6 +76,11 @@ class FileImporter {
             } catch (cancelled: CancellationException) {
                 run.state.value = run.state.value.copy(status = ImportStatus.CANCELLED)
                 throw cancelled
+            } catch (failure: Exception) {
+                run.state.value = run.state.value.copy(
+                    status = ImportStatus.FAILED,
+                    failedPage = client.requestedPages.lastOrNull(),
+                )
             }
         }
         return run
