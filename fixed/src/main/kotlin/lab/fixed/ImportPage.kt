@@ -10,7 +10,9 @@ data class ImportPage(
     val nextPage: Int?,
 )
 
-open class PageClient {
+open class PageClient(
+    private val pages: Map<Int, ImportPage> = defaultPages,
+) {
     val requestedPages: MutableList<Int> = mutableListOf()
     var beforeSecondPageReply: (suspend () -> Unit)? = null
 
@@ -23,7 +25,8 @@ open class PageClient {
             ?: throw IllegalArgumentException("Unknown page number: $number")
     }
 
-    private val pages = mapOf(
+    private companion object {
+        val defaultPages = mapOf(
         1 to ImportPage(
             files = listOf(
                 FileRecord("README.md", 30),
@@ -46,5 +49,6 @@ open class PageClient {
             ),
             nextPage = null,
         ),
-    )
+        )
+    }
 }
