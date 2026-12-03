@@ -7,12 +7,14 @@ class Indexer {
     private val filesByExtension = mutableMapOf<String, Int>()
 
     fun record(path: String, lines: Int) {
-        totalLines += lines
         val extension = path.substringAfterLast('.')
         synchronized(filesByExtension) {
+            totalLines += lines
             filesByExtension[extension] = filesByExtension.getOrDefault(extension, 0) + 1
         }
     }
 
-    fun snapshot(): Stats = Stats(totalLines, filesByExtension.toMap())
+    fun snapshot(): Stats = synchronized(filesByExtension) {
+        Stats(totalLines, filesByExtension.toMap())
+    }
 }

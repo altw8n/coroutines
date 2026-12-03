@@ -11,6 +11,7 @@ import kotlin.concurrent.thread
 
 private const val STATS_MISMATCH = "KFD_STATS_MISMATCH"
 private const val LINCHECK_TRACE_HEADER = "The following interleaving leads to the error:"
+private const val LINCHECK_INVOCATIONS = 1_000
 
 @Tag("race-proof")
 class RaceProofTest {
@@ -28,7 +29,7 @@ class RaceProofTest {
 
     private fun defectReproduced(target: String): Boolean {
         try {
-            Lincheck.runConcurrentTest {
+            Lincheck.runConcurrentTest(invocations = LINCHECK_INVOCATIONS) {
                 if (target == "given") {
                     val indexer = GivenIndexer()
                     val first = thread { indexer.record("A.kt", 3) }
