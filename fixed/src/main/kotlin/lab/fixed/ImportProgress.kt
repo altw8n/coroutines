@@ -26,6 +26,10 @@ data class ImportProgress(
 
 class ImportRun internal constructor(
     initialProgress: ImportProgress,
+    private val client: PageClient,
+    private val extension: String,
+    private val limit: Int,
+    private val indexer: Indexer,
 ) {
     private val mutableProgress = MutableStateFlow(initialProgress)
     val progress: StateFlow<ImportProgress> = mutableProgress.asStateFlow()
@@ -33,7 +37,48 @@ class ImportRun internal constructor(
         get() = mutableProgress
 
     lateinit var job: Job
-        internal set
+        private set
+
+    internal fun launch(scope: CoroutineScope, startPage: Int) {
+        job = scope.launch {
+            try {
+                client.files(startPage)
+                    .filter { it.path.substringAfterLast('.') == extension }
+                    .take((limit - progress.value.filesProcessed).coerceAtLeast(0))
+                    .collect { file ->
+                        indexer.record(file.path, file.lines)
+                        val stats = indexer.snapshot()
+                        state.value = ImportProgress(
+                            status = ImportStatus.IN_PROGRESS,
+                            filesProcessed = stats.filesByExtension.values.sum(),
+                            totalLines = stats.totalLines,
+                        )
+                    }
+                state.value = state.value.copy(status = ImportStatus.COMPLETED)
+            } catch (cancelled: CancellationException) {
+                state.value = state.value.copy(status = ImportStatus.CANCELLED)
+                throw cancelled
+            } catch (failure: Exception) {
+                state.value = state.value.copy(
+                    status = ImportStatus.FAILED,
+                    failedPage = client.requestedPages.lastOrNull(),
+                )
+            }
+        }
+    }
+
+    fun resume(scope: CoroutineScope): Job {
+        require(progress.value.status == ImportStatus.FAILED) {
+            "Only a failed import can be resumed"
+        }
+        val page = requireNotNull(progress.value.failedPage) { "Failed page is missing" }
+        state.value = state.value.copy(status = ImportStatus.IN_PROGRESS, failedPage = null)
+        launch(scope, page)
+        return job
+    }
+
+    fun restart(scope: CoroutineScope): ImportRun =
+        FileImporter().start(client, extension, limit, scope)
 
     fun cancel() {
         job.cancel()
@@ -50,39 +95,18 @@ class FileImporter {
         require(extension.isNotBlank()) { "Extension must not be blank" }
         require(limit > 0) { "Limit must be positive" }
 
-        val indexer = Indexer()
         val run = ImportRun(
             ImportProgress(
                 status = ImportStatus.IN_PROGRESS,
                 filesProcessed = 0,
                 totalLines = 0,
             ),
+            client = client,
+            extension = extension,
+            limit = limit,
+            indexer = Indexer(),
         )
-        run.job = scope.launch {
-            try {
-                client.files()
-                    .filter { it.path.substringAfterLast('.') == extension }
-                    .take(limit)
-                    .collect { file ->
-                        indexer.record(file.path, file.lines)
-                        val stats = indexer.snapshot()
-                        run.state.value = ImportProgress(
-                            status = ImportStatus.IN_PROGRESS,
-                            filesProcessed = stats.filesByExtension.values.sum(),
-                            totalLines = stats.totalLines,
-                        )
-                    }
-                run.state.value = run.state.value.copy(status = ImportStatus.COMPLETED)
-            } catch (cancelled: CancellationException) {
-                run.state.value = run.state.value.copy(status = ImportStatus.CANCELLED)
-                throw cancelled
-            } catch (failure: Exception) {
-                run.state.value = run.state.value.copy(
-                    status = ImportStatus.FAILED,
-                    failedPage = client.requestedPages.lastOrNull(),
-                )
-            }
-        }
+        run.launch(scope, startPage = 1)
         return run
     }
 }

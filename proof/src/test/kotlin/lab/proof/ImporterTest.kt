@@ -49,6 +49,14 @@ class ImporterTest {
         assertEquals(1, run.progress.value.filesProcessed)
         assertEquals(12L, run.progress.value.totalLines)
         assertEquals(listOf(1, 2), client.requestedPages)
+
+        client.beforeSecondPageReply = null
+        run.resume(this).join()
+
+        assertEquals(ImportStatus.COMPLETED, run.progress.value.status)
+        assertEquals(3, run.progress.value.filesProcessed)
+        assertEquals(24L, run.progress.value.totalLines)
+        assertEquals(listOf(1, 2, 2), client.requestedPages)
     }
 
     @Test
@@ -72,5 +80,15 @@ class ImporterTest {
         assertEquals(listOf(1, 2), client.requestedPages)
         assertEquals(true, run.job.isCancelled)
         assertEquals(false, allowSecondPageReply.isCompleted)
+
+        client.beforeSecondPageReply = null
+        val restarted = run.restart(this)
+        restarted.job.join()
+
+        assertEquals(ImportStatus.CANCELLED, run.progress.value.status)
+        assertEquals(ImportStatus.COMPLETED, restarted.progress.value.status)
+        assertEquals(3, restarted.progress.value.filesProcessed)
+        assertEquals(24L, restarted.progress.value.totalLines)
+        assertEquals(listOf(1, 2, 1, 2), client.requestedPages)
     }
 }
